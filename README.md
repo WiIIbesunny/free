@@ -1,29 +1,30 @@
-# Freecode provider plugin for Magpie
+# free
 
-This package adds Freecode as a native Magpie provider (`freecode`). It uses the Freecode OAuth device authorization flow and DPoP; it does not read or import credentials from Freecode Desktop, its config directory, or its local relay.
+## 安装
 
-## Current implementation
+先安装 Magpie 和 Node.js 22 或更高版本，然后在终端运行：
 
-- Provider package: `magpie-freecode`; provider id: `freecode`.
-- Inference SDK: `@ai-sdk/anthropic`, targeting `https://api.freecode.sh/api/workspace/inference/v1/messages`.
-- Login: device-code OAuth. The user authorizes at the Freecode verification URL; the plugin polls the device grant and stores access/refresh tokens plus the DPoP private JWK through Magpie's auth record.
-- Provider catalog: requests `/api/workspace/funded-models` after sign-in and exposes every returned model ID without filtering by price or a `free` suffix. Before login, one `free` fallback is shown. If the authenticated catalog request fails or returns an unrecognized/empty shape, the plugin reports the failure instead of presenting that fallback as the complete upstream list.
-- The fetch hook only forwards the Freecode Messages endpoint. Other paths fail closed.
-- Model capabilities are conservative: text input/output only; tool calling, image input, and reasoning are not advertised until verified in Magpie.
-
-## Verification
-
-On 2026-12-26, the native provider was tested after Freecode Desktop and its local app data were removed. Magpie still listed the signed-in `freecode/free` model, and `magpie provider test freecode freecode/free` passed (`anthropic`, 3152 ms). This confirms the native provider does not depend on the Freecode Desktop process or its local data. Its OAuth/DPoP credential remains in Magpie's own provider credential store. That day's authenticated catalog response contained only `free` / `DeepSeek 4.1 Flash 12-14`.
-
-The test did **not** verify streaming, refresh-token rotation, tool calling, image input, or cross-machine device identity. The provider intentionally advertises text-only capabilities.
-
-## Local development checks
-
-From this directory:
-
-```powershell
-npm test
-npm run check
+```sh
+magpie plugin add github:WiIIbesunny/free
+magpie plugin list
 ```
 
-This folder is the retained native Magpie plugin source. No local Freecode app or relay needs to be running for the provider request. The old standalone MCP bridge and DSH-only wrapper are no longer retained.
+## 登录
+
+1. 在列表中找到 `github:WiIIbesunny/free`，复制它下方以 `magpie plugin login` 开头的完整命令并运行。
+2. 打开终端提示的验证页面，输入设备码并授权。回到终端，按提示提交同一设备码。
+3. 运行 `magpie providers` 确认登录状态，再用 `magpie models` 查看可用模型。
+
+无需启动额外的桌面客户端或本地中转服务。
+
+## 模型与限制
+
+登录前显示的 `free` 是占位模型，不代表已登录。登录后，插件会列出服务端返回的全部模型，不按价格筛选。使用前请确认账号额度和计费规则。
+
+目前仅声明支持文本输入和输出。流式响应、工具调用、图片输入和推理能力尚未验证。
+
+## 隐私
+
+Magpie 保存登录令牌和请求签名私钥。插件不会读取其他桌面客户端的登录凭据。
+
+登录、查询模型和发送消息时，插件会根据可用的硬件标识、主机名和网卡地址等信息生成设备指纹，并将指纹摘要、安装标识和系统信息发送给服务端。服务端可据此识别同一设备。
