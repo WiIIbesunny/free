@@ -1,0 +1,33 @@
+{
+  "name": "magpie-freecode",
+  "version": "0.1.0",
+  "description": "Magpie provider plugin for Freecode using OAuth device authorization and DPoP",
+  "type": "module",
+  "main": "./index.mjs",
+  "exports": "./index.mjs",
+  "files": [
+    "index.mjs",
+    "src/client.mjs",
+    "README.md",
+    "tests"
+  ],
+  "keywords": [
+    "magpie",
+    "magpie-plugin",
+    "provider",
+    "freecode",
+    "oauth-device-flow"
+  ],
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22"
+  },
+  "magpie": {
+    "name": "Freecode",
+    "maxConcurrency": 1
+  },
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check index.mjs && node --check src/client.mjs"
+  }
+}
