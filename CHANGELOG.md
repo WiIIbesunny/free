@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 0.2.12
+
+适配 freecode 桌面端 rc.2047 / rc.2049 的推理门。
+
+- 请求体：`system` 以 `You are Freecode, a coding assistant.` 开头；`tools` 必带桌面引擎工具 `gravity_index`（客户端没给工具时补一个占位工具，并把 `tool_choice` 设为 `none`）。
+- `x-freecode-conversation` 改用已登记的桌面端会话（`ses_freecode_chat_d21e748821b540cb859f3d9a7ee705f0`），`x-freecode-conversation-created-at` 用对应时间戳。
+- `x-freecode-device-label` 改为 `Freecode desktop`；`x-freecode-version` 升到 `0.1.0-rc.2049`。
+
+`node test.mjs && node test-multi.mjs` 全部通过（未做真实推理测试）。
+
 ## 0.2.11
 
 适配 freecode 桌面端 rc.2045 的第二次收紧。

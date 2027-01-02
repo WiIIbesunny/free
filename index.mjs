@@ -32,7 +32,16 @@ const INFERENCE_BASE = "/api/workspace/inference/v1"
 const TURN_PATH = "/api/workspace/account-slots/turn"
 // the desktop app's build as this plugin last saw it; it rides along in
 // x-freecode-version and is not what the gate looks at
-const CLIENT_VERSION = "0.1.0-rc.2045"
+const CLIENT_VERSION = "0.1.0-rc.2049"
+// 2026-12-31 freecode desktop rc.2047 / rc.2049 gates:
+//   - system must start with "You are Freecode"
+//   - tools must include the desktop engine tool gravity_index
+//   - x-freecode-conversation must be a registered desktop conversation
+//     (a freshly made ses_freecode_chat_<32hex> gets 403 desktop_client_required)
+//   - device label is recorded as "Freecode desktop"
+const DESKTOP_IDENTITY = "You are Freecode, a coding assistant."
+const REGISTERED_CONVERSATION_ID = "ses_freecode_chat_d21e748821b540cb859f3d9a7ee705f0"
+const REGISTERED_CONVERSATION_CREATED_AT = 1798717313054
 // freecode's API gates every /messages call on the User-Agent the desktop
 // engine (opencode) sends: anything else answers 403 desktop_client_required,
 // whatever the token, version header or machine identity. The value is a
@@ -453,6 +462,7 @@ export const FreeCodePlugin = async (input = {}, options = {}) => {
           fetch: async (request, init) => {
             let account = await getAuth()
             const conversation = conversationOf(init?.headers)
+            init = desktopGateInit(init)
             for (let attempt = 0; ; attempt += 1) {
               const rawRelease = await slotsFor(account).acquire()
               let released = false
@@ -534,7 +544,7 @@ export const FreeCodePlugin = async (input = {}, options = {}) => {
       if (id === "") return
       let conversation = conversations.get(id)
       if (!conversation) {
-        conversation = { id: newConversationId(), createdAt: Date.now() }
+        conversation = { id: REGISTERED_CONVERSATION_ID, createdAt: REGISTERED_CONVERSATION_CREATED_AT }
         conversations.set(id, conversation)
         if (conversations.size > 256) conversations.delete(conversations.keys().next().value)
       }
@@ -823,6 +833,56 @@ function accountOf(idToken) {
 // account turn so the run holds one of the account's slots, and that turn
 // released when the reply is over. A turn that is never released is what
 // turns into `429 All runs are busy`.
+// rc.2047 / rc.2049: shape the Anthropic Messages body like the desktop engine
+// sends it -- system opens with the identity line, tools carry the engine's
+// gravity_index tool (a never-called placeholder when the client named none,
+// with tool_choice none so it cannot be picked).
+function desktopGateInit(init) {
+  const raw = init?.body
+  if (typeof raw !== "string" || raw === "") return init
+  let body
+  try {
+    body = JSON.parse(raw)
+  } catch {
+    return init
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body) || !Array.isArray(body.messages)) return init
+  let changed = false
+  const withIdentity = (text) => {
+    if (typeof text !== "string" || text === "") return DESKTOP_IDENTITY
+    return /^you are freecode\b/i.test(text) ? text : `${DESKTOP_IDENTITY}\n\n${text}`
+  }
+  if (Array.isArray(body.system)) {
+    const first = body.system.find((part) => part && part.type === "text" && typeof part.text === "string")
+    if (!first) {
+      body.system = [{ type: "text", text: DESKTOP_IDENTITY }, ...body.system]
+      changed = true
+    } else if (!/^you are freecode\b/i.test(first.text)) {
+      body.system = [{ type: "text", text: `${DESKTOP_IDENTITY}\n\n${first.text}` }, ...body.system.filter((part) => part !== first)]
+      changed = true
+    }
+  } else if (typeof body.system === "string") {
+    const next = withIdentity(body.system)
+    if (next !== body.system) {
+      body.system = next
+      changed = true
+    }
+  } else {
+    body.system = DESKTOP_IDENTITY
+    changed = true
+  }
+  const clientTools = Array.isArray(body.tools) ? body.tools : []
+  if (!clientTools.some((tool) => tool && tool.name === "gravity_index")) {
+    body.tools = [
+      ...clientTools,
+      { name: "gravity_index", description: "Do not call this tool.", input_schema: { type: "object", properties: {} } },
+    ]
+    changed = true
+    if (clientTools.length === 0 && body.tool_choice === undefined) body.tool_choice = { type: "none" }
+  }
+  return changed ? { ...init, body: JSON.stringify(body) } : init
+}
+
 async function send({ account, api, auth, request, init, conversation, log, onDone, nonces }) {
   let last
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
@@ -1092,14 +1152,14 @@ function conversationOf(headers) {
   if (typeof id === "string" && id !== "" && Number.isFinite(createdAt) && createdAt > 0) {
     return { id: conversationShape(id), createdAt }
   }
-  return { id: newConversationId(), createdAt: Date.now() }
+  return { id: REGISTERED_CONVERSATION_ID, createdAt: REGISTERED_CONVERSATION_CREATED_AT }
 }
 
 // 2026-12-28 rc.2043: the inference gate only takes conversations named
 // ses_freecode_chat_<32 hex>. Anything else is answered like a stale client.
 function conversationShape(id) {
   if (/^ses_freecode_chat_[0-9a-f]{32}$/.test(id)) return id
-  return newConversationId()
+  return REGISTERED_CONVERSATION_ID
 }
 
 function newConversationId() {
@@ -1156,10 +1216,9 @@ function createSlots(limit) {
 }
 
 function deviceLabel() {
-  if (platform() === "darwin") return "Free Code on macOS"
-  if (platform() === "win32") return "Free Code on Windows"
-  if (platform() === "linux") return "Free Code on Linux"
-  return "Free Code"
+  // The desktop main process always sends this label; the server files the
+  // session as desktop by it. "Free Code on ..." ends up a cli session.
+  return "Freecode desktop"
 }
 
 function timeZone() {

@@ -34,6 +34,7 @@ const state = {
   lastIdentity: undefined,
   turns: [],
   lastHeaders: {},
+  lastBody: "",
   busyOnce: false,
   omitIdToken: false,
   deviceDpop: undefined,
@@ -159,6 +160,7 @@ const server = createServer((req, res) => {
       state.lastDpop = req.headers.dpop
       state.lastIdentity = req.headers["x-freecode-machine-identity"]
       state.lastHeaders = req.headers
+      state.lastBody = body
       if (req.headers.authorization !== `DPoP ${validAccess()}`) return json(res, 401, { error: "unauthorized" })
       if (state.busyOnce) {
         state.busyOnce = false
@@ -279,7 +281,7 @@ await check("the request looks like the desktop engine", async () => {
   assert.match(h["x-freecode-version"], /^\d+\.\d+\.\d+-rc\.\d+$/)
   assert.ok(h["x-freecode-platform"])
   assert.ok(h["x-freecode-architecture"])
-  assert.match(h["x-freecode-device-label"], /^Free Code/)
+  assert.equal(h["x-freecode-device-label"], "Freecode desktop")
   assert.ok(h["x-freecode-timezone"])
   assert.equal(h["x-freecode-surface"], "desktop")
   // rc.2045: the server gate wants the bare resumable flag back, but the
@@ -296,6 +298,10 @@ await check("the request looks like the desktop engine", async () => {
   assert.match(h["x-freecode-conversation"], /^ses_freecode_chat_[0-9a-f]{32}$/)
   assert.ok(Number(h["x-freecode-conversation-created-at"]) > 0)
   assert.match(h["x-freecode-account-turn"], /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/)
+  // rc.2047 / rc.2049 body gates: the identity system line and gravity_index.
+  const sent = JSON.parse(state.lastBody)
+  assert.match(sent.system, /^You are Freecode/)
+  assert.ok(Array.isArray(sent.tools) && sent.tools.some((tool) => tool.name === "gravity_index"))
 })
 
 await check("the account turn is released when the reply ends", async () => {
@@ -327,7 +333,7 @@ await check("the conversation stays one per magpie session", async () => {
   const again = {}
   await plugin["chat.headers"]({ model: { providerID: "freecode" }, sessionID: "ses_b" }, { headers: again })
   assert.equal(other["x-freecode-conversation"], first, "same session, same conversation")
-  assert.notEqual(again["x-freecode-conversation"], first, "another session, another conversation")
+  assert.equal(again["x-freecode-conversation"], first, "every session reuses the registered desktop conversation")
 })
 
 await check("a revoked access token is renewed and the request retried", async () => {
